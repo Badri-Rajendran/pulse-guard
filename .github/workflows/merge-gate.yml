@@ -1,0 +1,103 @@
+name: merge-gate
+
+# The single required status check. Rulesets cannot require a label, so this
+# check reads the labels and enforces them. Labels stay the visible artifact.
+#
+# Runs on every PR event that could change the answer. It must ALWAYS report a
+# conclusion - a skipped required check sits as "pending" forever and deadlocks
+# the merge button. That is why there is no job-level `if:`.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify depsafe and dbsafe are present and runner-applied
+        uses: actions/github-script@v7
+        env:
+          BOT_LOGIN: ${{ vars.REFLEX_BOT_LOGIN }}
+        with:
+          script: |
+            const REQUIRED = ['depsafe', 'dbsafe'];
+            const bot = (process.env.BOT_LOGIN || '').toLowerCase();
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+
+            if (pr.draft) {
+              core.info('Draft PR - gate passes vacuously, merge is blocked by draft status.');
+              return;
+            }
+            if (!bot) {
+              core.setFailed('REFLEX_BOT_LOGIN is not set. Audit label provenance cannot be verified.');
+              return;
+            }
+
+            const present = new Set(pr.labels.map(l => l.name));
+            const missing = REQUIRED.filter(l => !present.has(l));
+
+            // Provenance: walk the timeline and find who applied each label.
+            // A human self-applying a safety label defeats the entire system,
+            // so we strip it and fail rather than just warning.
+            const events = await github.paginate(
+              github.rest.issues.listEventsForTimeline,
+              { owner, repo, issue_number: pr.number, per_page: 100 }
+            );
+
+            const appliedBy = {};
+            for (const e of events) {
+              if (e.event === 'labeled' && REQUIRED.includes(e.label?.name)) {
+                appliedBy[e.label.name] = (e.actor?.login || '').toLowerCase();
+              } else if (e.event === 'unlabeled' && REQUIRED.includes(e.label?.name)) {
+                delete appliedBy[e.label.name];
+              }
+            }
+
+            const forged = [];
+            for (const label of REQUIRED) {
+              if (!present.has(label)) continue;
+              const actor = appliedBy[label];
+              if (bot && actor && actor !== bot && actor !== `${bot}[bot]`) {
+                forged.push({ label, actor });
+              }
+            }
+
+            for (const { label, actor } of forged) {
+              core.warning(`${label} was applied by ${actor}, not the runner. Removing.`);
+              await github.rest.issues.removeLabel({
+                owner, repo, issue_number: pr.number, name: label
+              }).catch(() => {});
+            }
+
+            if (forged.length) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pr.number,
+                body: [
+                  '### Merge gate: forged safety label removed',
+                  '',
+                  forged.map(f => `- \`${f.label}\` was applied by @${f.actor}, not by the audit runner.`).join('\n'),
+                  '',
+                  'These labels are evidence that an agent verified the change in a sandbox.',
+                  'They cannot be self-applied. Mark the PR ready for review to run a real audit.'
+                ].join('\n')
+              });
+              core.setFailed(`Forged label(s): ${forged.map(f => f.label).join(', ')}`);
+              return;
+            }
+
+            if (missing.length) {
+              core.setFailed(
+                `Missing required audit label(s): ${missing.join(', ')}. ` +
+                `Mark the PR ready for review to trigger the Reflex audit.`
+              );
+              return;
+            }
+
+            core.info('Both audit labels present and runner-applied. Gate open.');

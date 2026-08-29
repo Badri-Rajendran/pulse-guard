@@ -1,0 +1,57 @@
+name: invalidate-audit-labels
+
+# Without this, the hole is obvious: get both labels green, then push a broken
+# commit, then merge. The labels are evidence about a specific tree, so any new
+# human commit must void them.
+#
+# The bot's own fix push is excluded, or the agent would strip the very label
+# its lane is about to apply.
+
+on:
+  pull_request:
+    types: [synchronize]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  invalidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          BOT_LOGIN: ${{ vars.REFLEX_BOT_LOGIN }}
+        with:
+          script: |
+            const bot = (process.env.BOT_LOGIN || '').toLowerCase();
+            const sender = (context.payload.sender?.login || '').toLowerCase();
+
+            if (bot && (sender === bot || sender === `${bot}[bot]`)) {
+              core.info(`Push by ${sender} is the audit runner's own fix merge. Labels stand.`);
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const present = context.payload.pull_request.labels.map(l => l.name);
+            const stale = ['depsafe', 'dbsafe'].filter(l => present.includes(l));
+
+            if (!stale.length) {
+              core.info('No audit labels to invalidate.');
+              return;
+            }
+
+            for (const name of stale) {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name })
+                .catch(e => core.warning(`Could not remove ${name}: ${e.message}`));
+            }
+
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: number,
+              body: [
+                `Removed \`${stale.join('`, `')}\` - new commits from @${sender} invalidate the previous audit.`,
+                '',
+                'Re-request review to run a fresh audit against the new tree.'
+              ].join('\n')
+            });
