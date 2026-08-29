@@ -6,7 +6,7 @@ Reflex → Blueprints → New Blueprint → **Start from scratch**.
 |---|---|
 | Name | `pulse-ci` |
 | Dockerfile | contents of `Dockerfile` in this folder |
-| Repository | `<you>/pulse` |
+| Repository | `Badri-Rajendran/pulse-guard` |
 | Install command | `bash blueprint/install.sh` |
 | Devbox size | **Medium** (Runloop trial cap) |
 | User mode | standard sandbox user |
@@ -25,7 +25,7 @@ the agent's first useful command runs in seconds instead of minutes.
 
 Launch one throwaway session on the blueprint and run:
 
-    cd /workspace/pulse && ls .venv && ls frontend/node_modules | head && \
+    cd /workspace/pulse-guard && ls .venv && ls frontend/node_modules | head && \
       .venv/bin/pytest -q && alembic --version
 
 All four must pass before you wire the automation. If they do not, fix the

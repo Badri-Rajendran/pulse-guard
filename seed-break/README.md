@@ -81,7 +81,15 @@ the test that asserts the round-trip. Three files.
 
 ## Seeding it
 
-    git checkout -b feat/comment-content-rename
+Use the committed helper from `main` to create or reset the demo branch without
+committing the breaking changes to `main`:
+
+    scripts/seed-demo-pr.sh
+
+The script resets `feat/comment-content-rename` from `main`, applies both
+documented changes, and commits them on that branch:
+
+    git switch -C feat/comment-content-rename main
     # apply both changes above
     git commit -m "Rename comment body to content, bump werkzeug"
     git push -u origin feat/comment-content-rename

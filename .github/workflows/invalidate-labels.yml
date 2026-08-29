@@ -52,6 +52,6 @@ jobs:
               body: [
                 `Removed \`${stale.join('`, `')}\` - new commits from @${sender} invalidate the previous audit.`,
                 '',
-                'Re-request review to run a fresh audit against the new tree.'
+                'To run a fresh audit against the new tree, convert the PR to draft and then mark it ready for review again, or manually rerun the Reflex automation.'
               ].join('\n')
             });

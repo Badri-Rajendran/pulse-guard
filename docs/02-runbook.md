@@ -2,7 +2,7 @@
 
 ## Repo setup, once
 
-1. Create `<you>/pulse`, public.
+1. Create `Badri-Rajendran/pulse-guard`, public.
 2. Repo → Settings → Variables → `REFLEX_BOT_LOGIN` = the exact login shown in
    Reflex → Organization → Integrations → GitHub. Do not guess it. Every loop
    guard and every provenance check keys off this string.

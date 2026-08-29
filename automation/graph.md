@@ -43,7 +43,7 @@ side by side.
 
 ## [1] Trigger
 
-`github_pr`, repository `<you>/pulse`.
+`github_pr`, repository `Badri-Rajendran/pulse-guard`.
 
 ## [2] Filter
 
@@ -125,13 +125,33 @@ lane lands first wins; the other rebases on top of it. No lock, no coordinator.
 
 ## [7] Apply the label
 
-Action `github.update_issue`:
+Use an additive label action. The lane must add `depsafe` or `dbsafe` without
+replacing any existing labels, because the two parallel lanes can finish in
+either order. A replacement-style `labels: [...]` update can erase the other
+lane's label and keep the merge gate closed.
+
+Preferred action, if Reflex exposes one:
+- `github.add_label`
 - `issue_number: {{trigger.prNumber}}`
-- `labels: ["depsafe"]` (or `["dbsafe"]`)
+- `label: "depsafe"` (or `"dbsafe"`)
+
+If the only available action is `github.update_issue`, first read the PR's
+current labels and submit the union of existing labels plus this lane's label:
+- `issue_number: {{trigger.prNumber}}`
+- `labels: {{existingLabels + [label]}}`
 
 The Gateway injects the GitHub token. **The agent never sees it.** Say this out
 loud during the demo - it is the Gateway's entire value proposition in one
 sentence.
+
+## Retrigger after new commits
+
+The `invalidate-audit-labels` workflow removes `depsafe` and `dbsafe` on a
+human `synchronize` push. The automation trigger above is `ready_for_review`, so
+do not rely on GitHub's reviewer "re-request review" button to launch a fresh
+audit. To rerun after stale labels are removed, either convert the PR to draft
+and then mark it ready for review again, or manually rerun the Reflex automation
+against the current PR head.
 
 ## [8] Complete
 
@@ -141,13 +161,14 @@ sentence.
 
 ## Description to paste into Reflex
 
-> When a GitHub pull request on <you>/pulse is marked ready for review, targets
+> When a GitHub pull request on Badri-Rajendran/pulse-guard is marked ready for review, targets
 > main, and was not sent by our bot: launch two agents in parallel, one using the
 > depsafe-auditor persona and one using the dbsafe-auditor persona, both on the
 > pulse-ci blueprint, each told to audit that PR number. When each finishes, read
 > the JSON verdict at the end of its final message. If status is safe, add the
-> depsafe or dbsafe label to the PR. If status is fixed, pause for human approval
-> in the inbox and email the PR author, then on approval tell that same agent to
-> rebase its fix onto the PR branch and push, then add the label. If status is
+> depsafe or dbsafe label to the PR using an additive label action that preserves
+> all existing labels. If status is fixed, pause for human approval in the inbox
+> and email the PR author, then on approval tell that same agent to rebase its
+> fix onto the PR branch and push, then add the label additively. If status is
 > broken, comment the findings on the PR and add no label. Complete each agent
 > when its lane is done. Cap any loop at one iteration.
